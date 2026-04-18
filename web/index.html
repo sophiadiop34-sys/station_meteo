@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AgroStat IoT Dash — Station Météo</title>
+  <link rel="stylesheet" href="style.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ═══ TOPBAR ═══ -->
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="topbar-logo-icon">🌿</span>
+    <div>
+      <div class="topbar-title">AgroStat IoT Dash: Station Météo</div>
+      <div class="topbar-sub" id="topbar-parcelle">Parcelle A</div>
+    </div>
+  </div>
+  <div class="topbar-center">
+    <div class="sensor-pills" id="sensor-pills">
+      <div class="sensor-pill">
+        <span class="pill-icon">🌡️</span>
+        <span class="pill-label">Temperature</span>
+        <span class="pill-dot ok"></span>
+      </div>
+      <div class="sensor-pill">
+        <span class="pill-icon">💧</span>
+        <span class="pill-label">Humidité</span>
+        <span class="pill-dot ok"></span>
+      </div>
+      <div class="sensor-pill">
+        <span class="pill-icon">🌱</span>
+        <span class="pill-label">pH Sol</span>
+        <span class="pill-dot ok"></span>
+      </div>
+      <div class="sensor-pill">
+        <span class="pill-icon">🔗</span>
+        <span class="pill-label">Statut Connexion</span>
+        <span class="pill-dot" id="conn-dot"></span>
+      </div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="topbar-datetime" id="topbar-datetime">--</div>
+    <div class="api-status" id="api-status">
+      <span class="api-dot" id="api-dot"></span>
+      <span id="api-label">Connexion...</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ LAYOUT ═══ -->
+<div class="app-layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Navigation</div>
+      <button class="nav-btn active" onclick="goTab('dashboard',this)" id="nb-dashboard">📊 Tableau de bord</button>
+      <button class="nav-btn" onclick="goTab('alertes',this)" id="nb-alertes">
+        🚨 Alertes Intelligentes
+        <span class="nb-badge" id="badge-alertes">0</span>
+      </button>
+      <button class="nav-btn" onclick="goTab('comparaison',this)" id="nb-comparaison">📈 Comparaison Parcelles</button>
+      <button class="nav-btn" onclick="goTab('evolution',this)" id="nb-evolution">🔬 Évolution Capteur</button>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Filtres</div>
+      <label class="sidebar-field-label">Sélectionner Parcelle</label>
+      <select id="sel-parcelle" onchange="onParcelleChange()">
+        <option value="">Toutes</option>
+        <option value="Parcelle A">Parcelle A</option>
+        <option value="Parcelle B">Parcelle B</option>
+        <option value="Parcelle C">Parcelle C</option>
+      </select>
+      <label class="sidebar-field-label" style="margin-top:10px">Type de capteur</label>
+      <select id="sel-type" onchange="filtrerTableau()">
+        <option value="">Tous les types</option>
+        <option value="temperature">Température</option>
+        <option value="humidite">Humidité</option>
+        <option value="ph_sol">pH Sol</option>
+      </select>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Actions</div>
+      <button class="action-btn green" onclick="refreshAll()">🔄 Rafraîchir</button>
+      <button class="action-btn orange" onclick="goTab('alertes', document.getElementById('nb-alertes'))">⚠️ Voir Anomalies</button>
+      <button class="action-btn blue" onclick="goTab('comparaison', document.getElementById('nb-comparaison'))">📊 Comparer Parcelles</button>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main-content">
+
+    <!-- ── DASHBOARD ── -->
+    <div id="tab-dashboard" class="tab active">
+
+      <!-- Live Sensors Status row -->
+      <div class="live-sensors-bar">
+        <div class="lsb-title">Live Sensors Status</div>
+        <div class="lsb-cards" id="live-sensor-cards">
+          <div class="lsc"><div class="lsc-ico">🌡️</div><div class="lsc-val" id="lsc-temp">--</div><div class="lsc-lbl">Température</div></div>
+          <div class="lsc"><div class="lsc-ico">💧</div><div class="lsc-val" id="lsc-hum">--</div><div class="lsc-lbl">Humidité</div></div>
+          <div class="lsc"><div class="lsc-ico">🧪</div><div class="lsc-val" id="lsc-ph">--</div><div class="lsc-lbl">pH Sol</div></div>
+          <div class="lsc"><div class="lsc-ico">⚠️</div><div class="lsc-val danger" id="lsc-anom">--</div><div class="lsc-lbl">Anomalies</div></div>
+        </div>
+      </div>
+
+      <!-- Moyenne Temp + Graph -->
+      <div class="dash-top-row">
+        <!-- Moyenne 24h -->
+        <div class="card card-narrow">
+          <div class="card-hdr">Moyenne Température (24h) Parcelle A</div>
+          <div class="card-body">
+            <div class="big-temp" id="big-temp">--°C</div>
+            <div class="sparkline-wrap">
+              <canvas id="sparkline" height="50"></canvas>
+            </div>
+            <div class="parcelle-temps-list" id="parcelle-temps-list"></div>
+          </div>
+        </div>
+        <!-- Anomalies récentes -->
+        <div class="card card-narrow">
+          <div class="card-hdr red-hdr">Anomalies Récentes (Alerte: Humidité &lt; 30%)</div>
+          <div class="card-body" id="mini-anomalies">
+            <div class="empty-sm">Chargement...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Graphique principal -->
+      <div class="card">
+        <div class="card-hdr">
+          Évolution des Mesures (Toutes)
+          <div class="chart-legend">
+            <span class="legend-dot" style="background:#ff7675"></span>Température
+            <span class="legend-dot" style="background:#74b9ff;margin-left:10px"></span>Humidité
+            <span class="legend-dot" style="background:#a29bfe;margin-left:10px"></span>pH sol
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="chart-wrap-lg"><canvas id="chart-main"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tableau mesures -->
+      <div class="card">
+        <div class="card-hdr">
+          Dernières Mesures (Tri par Heure)
+          <span class="count-badge" id="count-mesures">-- mesures</span>
+        </div>
+        <div class="card-body" style="padding:0">
+          <div id="table-wrapper">
+            <div class="loading-msg">Chargement des données...</div>
+          </div>
+          <div class="pagination-bar" id="pagination-bar"></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── ALERTES ── -->
+    <div id="tab-alertes" class="tab">
+      <div class="tab-title">🚨 Alertes Intelligentes</div>
+      <div class="tab-sub">Détection automatique — recommandations agronomiques en temps réel</div>
+
+      <div class="alert-kpi-row">
+        <div class="alert-kpi-card red"><div class="akc-num" id="akc-crit">0</div><div class="akc-lbl">Critiques</div></div>
+        <div class="alert-kpi-card orange"><div class="akc-num" id="akc-warn">0</div><div class="akc-lbl">Avertissements</div></div>
+        <div class="alert-kpi-card blue"><div class="akc-num" id="akc-info">0</div><div class="akc-lbl">Informations</div></div>
+        <div class="alert-kpi-card green"><div class="akc-num" id="akc-ok">0</div><div class="akc-lbl">En bonne santé</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">Messages d'aide et recommandations<button class="btn-sm-green" onclick="chargerAlertes()">Actualiser</button></div>
+        <div class="card-body" id="alertes-container">
+          <div class="loading-msg">Analyse en cours...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── COMPARAISON ── -->
+    <div id="tab-comparaison" class="tab">
+      <div class="tab-title">📈 Comparaison des Parcelles</div>
+      <div class="tab-sub">Analyse comparative Parcelle A / B / C — dernières 24h</div>
+
+      <div class="card">
+        <div class="card-hdr">Synthèse comparative<button class="btn-sm-green" onclick="chargerComparaison()">Actualiser</button></div>
+        <div id="comp-table-wrap"><div class="loading-msg">Chargement...</div></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-hdr">🌡️ Températures moyennes</div>
+          <div class="card-body"><div class="chart-wrap-md"><canvas id="chart-comp-temp"></canvas></div></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr">💧 Humidité moyenne</div>
+          <div class="card-body"><div class="chart-wrap-md"><canvas id="chart-comp-hum"></canvas></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">💡 Recommandations par parcelle</div>
+        <div class="card-body" id="reco-container"><div class="loading-msg">En attente...</div></div>
+      </div>
+    </div>
+
+    <!-- ── ÉVOLUTION ── -->
+    <div id="tab-evolution" class="tab">
+      <div class="tab-title">🔬 Évolution d'un Capteur</div>
+      <div class="tab-sub">Analyse horaire détaillée (min / moy / max)</div>
+      <div class="card">
+        <div class="card-hdr">
+          Sélection du capteur
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="sel-capteur-evo" style="font-size:12px"></select>
+            <button class="btn-sm-green" onclick="chargerEvolution()">Analyser</button>
+          </div>
+        </div>
+        <div id="evo-info-bar" style="display:none" class="evo-bar"></div>
+        <div class="card-body"><div class="chart-wrap-lg"><canvas id="chart-evo"></canvas></div></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- LOGS BAR -->
+<div class="logs-bar">
+  <span class="logs-label">logs</span>
+  <div class="logs-content" id="logs-content">En attente de données...</div>
+</div>
+
+<div id="toast"></div>
+<script src="script.js"></script>
+</body>
+</html>
